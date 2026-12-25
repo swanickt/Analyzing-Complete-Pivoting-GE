@@ -1,70 +1,81 @@
-# Exploring the effects of pivoting on the accuracy of Gaussian Elimination
+# How much does pivoting matter in Gaussian elimination?
 
-**Note:** It is very important to note that no one should ever use this code
-within their programs to solve systems of linear equations (like ever, lol). It is extremely
-inefficient. I implemented the main algorithms with just basic nested lists to mimic
-how we could perform these computations by hand and make each step of the algorithms explicit.
-For practical purposes, you should really always use linear system solvers from NumPy or SciPy. Here, I only used
-NumPy when computing the residual vectors, relative errors, and any norms.
+Partial pivoting searches one column for a pivot. Complete pivoting searches the whole remaining submatrix. I wanted to see when that extra search makes a difference to the computed solution.
 
-### GE Algorithms
-We are exploring 3 types of Gaussian Elimination.
-- **No Pivoting:** gaussian_elimination_no_pivoting.py
-- **Partial (row) Pivoting:** gaussian_elimination_partial_pivoting.py
-- **Complete (row and column) Pivoting:** gaussian_elimination_complete_pivoting.py
+In a run on 26 random systems, both methods gave relative errors below $10^{-11}$. On one specially constructed system, partial pivoting returned **446 zeros in a solution that should have been all ones**. Complete pivoting recovered all 500 entries exactly.
 
-Additionally, the script all_gaussian_elimination_algorithms.py contains all 3 algorithms.
+## Three ways to choose a pivot
 
-### Running all_gaussian_elimination_algorithms.py
-You can modify the toy example to compute a different test system. With the current
-setting, running this code produces the following output:
+| Method | Pivot selection |
+| --- | --- |
+| [No pivoting](gaussian_elimination_no_pivoting.py) | Use the diagonal entry and stop if it is zero. |
+| [Partial pivoting](gaussian_elimination_partial_pivoting.py) | Search the active column for the entry with the largest absolute value. Reorder rows. |
+| [Complete pivoting](gaussian_elimination_complete_pivoting.py) | Search the entire remaining submatrix. Reorder both rows and columns. |
 
-<img src="images/test_output.png" alt="test_output" width="350" height="350">
+I implemented all three methods with nested Python lists to keep the elimination and back substitution steps visible. The [combined implementation](all_gaussian_elimination_algorithms.py) includes a 3 × 3 example you can check by hand. NumPy generates the random matrices, forms the right-hand sides and measures the errors.
 
-Computing the system by hand gives (x_1, x_2, x_3) = (-34/3, 19/6, -6), so all the 
-algorithms are accurate for this example, with a precision of 4 digits.
+## A matrix that exposes the difference
 
-### Comparing Accuracy
-Running **accuracy_comparisons.py** produces output similar to the following image. We are
-producing random systems so results will vary every time, but the overall trends should remain. We generate
-a random coefficient matrix A, and compute b (in the equation Ax = b) such that
-x_i = (-1)^{i+1}.
+[This experiment](breaking_partial_pivoting.py) uses a 500 × 500 [Wilkinson growth matrix](https://nhigham.com/2020/07/14/what-is-the-growth-factor-for-gaussian-elimination/). Here is the same pattern at size 5.
 
-<img src="images/accuracy_output.png" alt="accuracy_output" width="650" height="650">
+```math
+A_5 = \begin{bmatrix}
+ 1 &  0 &  0 &  0 & 1 \\
+-1 &  1 &  0 &  0 & 1 \\
+-1 & -1 &  1 &  0 & 1 \\
+-1 & -1 & -1 &  1 & 1 \\
+-1 & -1 & -1 & -1 & 1
+\end{bmatrix}
+```
 
-We are computing the norms of the residual vectors and the norm-wise relative error of each
-computed solution.
+I set $b = Ax$ with every component of $x$ equal to one.
 
-**Observations:**
+| Method | Relative solution error | Entries recovered exactly |
+| --- | ---: | ---: |
+| Partial pivoting | 0.94446 | 54 of 500 |
+| Complete pivoting | 0 | 500 of 500 |
 
-For small systems (each system is nxn for some n), all the methods give nearly exact solutions.
-As the system sizes increase, both partial and complete pivoting begin to significantly outperform
-the no pivoting implementation in terms of accuracy (relative error) and residuals, by several decimal places.
-Of course, this is to be expected. More interestingly, we see that while complete pivoting generally
-has the lowest errors and residuals, the difference with partial pivoting is marginal. 
+**Why does partial pivoting lose so many entries?** Before the last step, each active column has a 1 on the diagonal and −1 in every position below it. The code breaks ties in absolute value by keeping the first entry, so it never swaps rows. Each elimination step adds the pivot row to the rows below it. The entries in the last column below the pivot double at each step. The final pivot reaches $2^{499}$.
 
-In fact, there are even a couple of cases (e.g. n = 325) where the error is very slightly larger for complete pivoting.
-This indicates that for the random system produced at n = 325, the numerical stability of the algorithms
-is so similar that the complete algorithm accumulated more error purely based on the different roundoffs from its
-varying multipliers. This is not the general case, but is a good highlight of the similarity in performance
-between partial and complete pivoting for most systems in floating point arithmetic.
+The first lost unit occurs in row 54. In exact arithmetic, the reduced equation would be
 
-Hence, in most cases, the theoretical slight increase in numerical stability offered by complete pivoting 
-over its partial counterpart likely doesn't justify the increase in operation cost (2D search for the pivot
-vs. 1D search). For practical purposes partial pivoting is probably the best option, offering a balance
-between computational complexity and accuracy.
+$$
+x_{54} + 2^{53} x_{500} = 2^{53} + 1.
+$$
 
-### Breaking Partial Pivoting
-The above analysis will almost always hold true, but there are still cases when we would want to
-use complete pivoting over partial pivoting. **breaking_partial_pivoting.py** produces a nonrandom matrix
-where complete pivoting is significantly more accurate. Running the program, we see:
+In double precision, $2^{53}+1$ rounds to $2^{53}$. Once back substitution gives $x_{500}=1$, the subtraction leaves zero for $x_{54}$. The same thing happens through row 499. That accounts for the observed relative error of $\sqrt{446/500}$.
 
-<img src="images/breaking_partial_pivoting.png" alt="breaking_partial_pivoting" width="450" height="350">
+Complete pivoting chooses a 2 from the last column at the second step. The remaining rows also have a 2 in that column, so elimination subtracts the pivot row and cancels those entries. No coefficient grows beyond 2 in magnitude. For this matrix and right-hand side, the method recovers every entry exactly.
 
-We see that for this specific system, partial pivoting computes a solution with a very large
-relative error of approximately 0.94, indicating almost no accuracy at all. Complete pivoting
-demonstrates perfect accuracy with no error, and successfully computes the exact solution. Increasing
-the size of n increases the error in the partial pivoting solution. Playing around with the matrix by hand,
-we can observe that the rightmost column will accrue huge values in the bottom right corner after each row operation
-(elimination), providing a massive pivot at every step of the elimination process. This is exactly what we hope for, to minimize
-errors when dealing with floating point arithmetic.
+## Random systems
+
+[The comparison script](accuracy_comparisons.py) draws one matrix for each size from 5 to 505 in steps of 20. Entries are sampled uniformly from $[-30, 30]$. I use the alternating vector $x = (1,-1,1,-1,\ldots)$ to form $b = Ax$ and give all three solvers the same system.
+
+For a computed solution $\hat{x}$, I measure two quantities.
+
+- **Relative solution error** $\lVert \hat{x}-x\rVert_2 / \lVert x\rVert_2$ measures how close the answer is to the reference solution.
+- **Residual norm** $\lVert b-A\hat{x}\rVert_2$ measures how closely the answer satisfies the equations.
+
+![Relative solution errors and residual norms for 26 systems. Both pivoting methods beat no pivoting on both measures in this run.](images/pivoting_results.png)
+
+In this run, complete pivoting gave the smaller residual on all 26 systems, but partial pivoting gave the smaller relative error on eight. The two measures rank the methods differently at $n=325$, for example.
+
+| Method | Residual norm | Relative solution error |
+| --- | ---: | ---: |
+| No pivoting | 6.24 × 10⁻⁹ | 3.16 × 10⁻¹² |
+| Partial pivoting | 5.69 × 10⁻¹¹ | 6.27 × 10⁻¹⁴ |
+| Complete pivoting | 2.39 × 10⁻¹¹ | 1.05 × 10⁻¹³ |
+
+With one draw per size, these results illustrate individual cases. Estimating typical accuracy would require repeated trials at each size. The scripts do not measure runtime.
+
+## Run the examples
+
+From the repository root, with Python and NumPy installed, run any of the following commands.
+
+```bash
+python all_gaussian_elimination_algorithms.py
+python breaking_partial_pivoting.py
+python accuracy_comparisons.py
+```
+
+The reference run used Python 3.12.16 and NumPy 2.3.5 on Linux x86-64 with one OpenBLAS thread. The random script sets the seed to 0 once before the loop. Run the full loop to reproduce the sequence of matrices. Floating-point results may vary across platforms and numerical libraries.
