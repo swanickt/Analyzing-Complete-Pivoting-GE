@@ -44,6 +44,7 @@ print(" ------------------------------------------------------------------------
 print("|System Size |No Piv Res. |Partial Piv Res. |Complete Piv Res. |No Piv Err. |Partial Piv Err. |Complete Piv Err. |")
 print(" ----------------------------------------------------------------------------------------------------------------")
 
+np.random.seed(0)
 for n in range(5, 506, 20):
     results = random_accuracy_and_residual_checker(n)
     print("| {:<3}        | {:<3.4e} | {:<15.4e} | {:<16.4e} | {:<3.4e} | {:<15.4e} | {:<16.4e} |".
